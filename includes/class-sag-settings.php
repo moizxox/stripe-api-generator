@@ -251,4 +251,36 @@ class SAG_Settings {
 
 		return (string) $settings['test_secret'];
 	}
+
+	/**
+	 * Resolve success URL from request override or settings.
+	 *
+	 * @param string $override Optional per-request URL.
+	 * @return string
+	 */
+	public static function resolve_success_url( $override = '' ) {
+		$override = esc_url_raw( $override );
+		if ( $override ) {
+			return $override;
+		}
+
+		$saved = esc_url_raw( (string) self::get( 'success_url' ) );
+		return $saved ? $saved : home_url( '/?sag=success' );
+	}
+
+	/**
+	 * Resolve cancel URL from request override or settings.
+	 *
+	 * @param string $override Optional per-request URL.
+	 * @return string
+	 */
+	public static function resolve_cancel_url( $override = '' ) {
+		$override = esc_url_raw( $override );
+		if ( $override ) {
+			return $override;
+		}
+
+		$saved = esc_url_raw( (string) self::get( 'cancel_url' ) );
+		return $saved ? $saved : home_url( '/?sag=cancel' );
+	}
 }
