@@ -154,16 +154,38 @@ class SAG_REST_API {
 	}
 
 	/**
-	 * Placeholder checkout handler.
+	 * Create a Stripe Checkout Session and return id + url.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function create_checkout( WP_REST_Request $request ) {
-		return new WP_Error(
-			'sag_not_implemented',
-			__( 'Checkout endpoint not ready.', 'stripe-api-generator' ),
-			array( 'status' => 501 )
+		$args = self::validate_request( $request );
+		if ( is_wp_error( $args ) ) {
+			return $args;
+		}
+
+		$client  = new SAG_Stripe_Client( SAG_Settings::get_active_secret_key() );
+		$session = $client->create_checkout_session( $args );
+
+		if ( is_wp_error( $session ) ) {
+			return $session;
+		}
+
+		if ( empty( $session['id'] ) || empty( $session['url'] ) ) {
+			return new WP_Error(
+				'sag_incomplete_session',
+				__( 'Stripe did not return a complete Checkout Session.', 'stripe-api-generator' ),
+				array( 'status' => 502 )
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'id'  => $session['id'],
+				'url' => $session['url'],
+			),
+			200
 		);
 	}
 }
