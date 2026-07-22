@@ -145,6 +145,28 @@ class SAG_Settings {
 								</fieldset>
 							</td>
 						</tr>
+						<tr>
+							<th scope="row"><label for="sag_test_secret"><?php echo esc_html__( 'Test Secret Key', 'stripe-api-generator' ); ?></label></th>
+							<td>
+								<input type="password" class="regular-text" id="sag_test_secret" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[test_secret]" value="<?php echo esc_attr( $settings['test_secret'] ); ?>" autocomplete="off" />
+								<p class="description"><?php echo esc_html__( 'Stripe secret key starting with sk_test_.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="sag_live_secret"><?php echo esc_html__( 'Live Secret Key', 'stripe-api-generator' ); ?></label></th>
+							<td>
+								<input type="password" class="regular-text" id="sag_live_secret" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[live_secret]" value="<?php echo esc_attr( $settings['live_secret'] ); ?>" autocomplete="off" />
+								<p class="description"><?php echo esc_html__( 'Stripe secret key starting with sk_live_.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="sag_api_key"><?php echo esc_html__( 'Plugin API Key', 'stripe-api-generator' ); ?></label></th>
+							<td>
+								<input type="text" class="regular-text code" id="sag_api_key" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[api_key]" value="<?php echo esc_attr( $settings['api_key'] ); ?>" autocomplete="off" />
+								<button type="button" class="button" id="sag-generate-api-key"><?php echo esc_html__( 'Generate', 'stripe-api-generator' ); ?></button>
+								<p class="description"><?php echo esc_html__( 'Send this value as the X-SAG-API-Key header when calling the checkout endpoint.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
 						<!-- More fields added in subsequent commits -->
 					</tbody>
 				</table>
