@@ -167,12 +167,62 @@ class SAG_Settings {
 								<p class="description"><?php echo esc_html__( 'Send this value as the X-SAG-API-Key header when calling the checkout endpoint.', 'stripe-api-generator' ); ?></p>
 							</td>
 						</tr>
-						<!-- More fields added in subsequent commits -->
+						<tr>
+							<th scope="row"><label for="sag_success_url"><?php echo esc_html__( 'Default Success URL', 'stripe-api-generator' ); ?></label></th>
+							<td>
+								<input type="url" class="regular-text" id="sag_success_url" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[success_url]" value="<?php echo esc_attr( $settings['success_url'] ); ?>" placeholder="<?php echo esc_attr( home_url( '/?sag=success' ) ); ?>" />
+								<p class="description"><?php echo esc_html__( 'Used when the request does not include success_url.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="sag_cancel_url"><?php echo esc_html__( 'Default Cancel URL', 'stripe-api-generator' ); ?></label></th>
+							<td>
+								<input type="url" class="regular-text" id="sag_cancel_url" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[cancel_url]" value="<?php echo esc_attr( $settings['cancel_url'] ); ?>" placeholder="<?php echo esc_attr( home_url( '/?sag=cancel' ) ); ?>" />
+								<p class="description"><?php echo esc_html__( 'Used when the request does not include cancel_url.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
 					</tbody>
 				</table>
 				<?php submit_button( __( 'Save Settings', 'stripe-api-generator' ) ); ?>
 			</form>
 		</div>
+		<script>
+		(function () {
+			var btn = document.getElementById('sag-generate-api-key');
+			var input = document.getElementById('sag_api_key');
+			if (!btn || !input) return;
+			btn.addEventListener('click', function () {
+				var bytes = new Uint8Array(24);
+				window.crypto.getRandomValues(bytes);
+				input.value = Array.from(bytes, function (b) {
+					return ('0' + b.toString(16)).slice(-2);
+				}).join('');
+			});
+		})();
+		</script>
 		<?php
+	}
+
+	/**
+	 * Generate a random plugin API key (server-side helper).
+	 *
+	 * @return string
+	 */
+	public static function generate_api_key() {
+		return bin2hex( random_bytes( 24 ) );
+	}
+
+	/**
+	 * Return the Stripe secret key for the active mode.
+	 *
+	 * @return string
+	 */
+	public static function get_active_secret_key() {
+		$settings = self::get_all();
+		if ( 'live' === $settings['mode'] ) {
+			return (string) $settings['live_secret'];
+		}
+
+		return (string) $settings['test_secret'];
 	}
 }
