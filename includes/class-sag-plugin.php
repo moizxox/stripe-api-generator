@@ -48,6 +48,7 @@ class SAG_Plugin {
 		add_action( 'admin_init', array( 'SAG_Settings', 'register' ) );
 		add_action( 'admin_menu', array( 'SAG_Settings', 'add_menu' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
+		add_action( 'rest_api_init', array( 'SAG_REST_API', 'register_routes' ) );
 	}
 
 	/**
