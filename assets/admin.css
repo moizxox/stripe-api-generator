@@ -1,0 +1,27 @@
+.sag-settings .form-table th {
+	width: 200px;
+	vertical-align: top;
+	padding-top: 18px;
+}
+
+.sag-settings .form-table td {
+	padding-top: 12px;
+}
+
+.sag-settings fieldset label {
+	display: inline-block;
+	margin-bottom: 6px;
+}
+
+.sag-settings #sag-generate-api-key {
+	margin-left: 6px;
+	vertical-align: middle;
+}
+
+.sag-settings .description {
+	margin-top: 6px;
+}
+
+.sag-settings input.regular-text.code {
+	font-family: Consolas, Monaco, monospace;
+}
