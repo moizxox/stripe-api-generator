@@ -25,3 +25,11 @@
 .sag-settings input.regular-text.code {
 	font-family: Consolas, Monaco, monospace;
 }
+
+.sag-settings .sag-endpoint-notice {
+	margin: 12px 0 16px;
+}
+
+.sag-settings .sag-endpoint-notice code {
+	word-break: break-all;
+}

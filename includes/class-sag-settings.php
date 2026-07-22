@@ -148,6 +148,21 @@ class SAG_Settings {
 		?>
 		<div class="wrap sag-settings">
 			<h1><?php echo esc_html__( 'Stripe API Generator', 'stripe-api-generator' ); ?></h1>
+			<?php
+			$mode_label = ( 'live' === $settings['mode'] )
+				? __( 'Live', 'stripe-api-generator' )
+				: __( 'Test', 'stripe-api-generator' );
+			$endpoint   = rest_url( 'sag/v1/checkout' );
+			?>
+			<div class="notice notice-info inline sag-endpoint-notice">
+				<p>
+					<strong><?php echo esc_html__( 'Active mode:', 'stripe-api-generator' ); ?></strong>
+					<?php echo esc_html( $mode_label ); ?>
+					&nbsp;|&nbsp;
+					<strong><?php echo esc_html__( 'Endpoint:', 'stripe-api-generator' ); ?></strong>
+					<code><?php echo esc_html( $endpoint ); ?></code>
+				</p>
+			</div>
 			<form method="post" action="options.php">
 				<?php
 				settings_fields( 'sag_settings_group' );
