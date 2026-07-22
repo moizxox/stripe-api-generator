@@ -46,5 +46,6 @@ class SAG_Plugin {
 	 */
 	private function init_hooks() {
 		add_action( 'admin_init', array( 'SAG_Settings', 'register' ) );
+		add_action( 'admin_menu', array( 'SAG_Settings', 'add_menu' ) );
 	}
 }

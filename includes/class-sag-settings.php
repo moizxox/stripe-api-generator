@@ -96,4 +96,44 @@ class SAG_Settings {
 
 		return $output;
 	}
+
+	/**
+	 * Add Settings submenu page.
+	 */
+	public static function add_menu() {
+		add_options_page(
+			__( 'Stripe API Generator', 'stripe-api-generator' ),
+			__( 'Stripe API Generator', 'stripe-api-generator' ),
+			'manage_options',
+			'sag-settings',
+			array( __CLASS__, 'render_page' )
+		);
+	}
+
+	/**
+	 * Render admin settings page shell.
+	 */
+	public static function render_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$settings = self::get_all();
+		?>
+		<div class="wrap sag-settings">
+			<h1><?php echo esc_html__( 'Stripe API Generator', 'stripe-api-generator' ); ?></h1>
+			<form method="post" action="options.php">
+				<?php
+				settings_fields( 'sag_settings_group' );
+				?>
+				<table class="form-table" role="presentation">
+					<tbody>
+						<!-- Fields added in subsequent commits -->
+					</tbody>
+				</table>
+				<?php submit_button( __( 'Save Settings', 'stripe-api-generator' ) ); ?>
+			</form>
+		</div>
+		<?php
+	}
 }
