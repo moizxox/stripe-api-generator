@@ -17,21 +17,39 @@ class SAG_REST_API {
 	/**
 	 * REST namespace.
 	 */
-	const NAMESPACE = 'sag/v1';
+	const REST_NAMESPACE = 'sag/v1';
 
 	/**
 	 * Register REST routes.
 	 */
 	public static function register_routes() {
 		register_rest_route(
-			self::NAMESPACE,
+			self::REST_NAMESPACE,
 			'/checkout',
 			array(
-				'methods'             => WP_REST_Server::CREATABLE,
+				'methods'             => 'POST',
 				'callback'            => array( __CLASS__, 'create_checkout' ),
 				'permission_callback' => array( __CLASS__, 'check_permission' ),
 			)
 		);
+	}
+
+	/**
+	 * Allow browser calls from external registration pages.
+	 */
+	public static function register_cors() {
+		add_filter( 'rest_allowed_cors_headers', array( __CLASS__, 'allow_api_key_header' ) );
+	}
+
+	/**
+	 * Permit the plugin API key header in CORS preflight.
+	 *
+	 * @param string[] $headers Allowed headers.
+	 * @return string[]
+	 */
+	public static function allow_api_key_header( $headers ) {
+		$headers[] = 'X-SAG-API-Key';
+		return $headers;
 	}
 
 	/**
@@ -141,15 +159,36 @@ class SAG_REST_API {
 		$success_url = isset( $params['success_url'] ) ? esc_url_raw( $params['success_url'] ) : '';
 		$cancel_url  = isset( $params['cancel_url'] ) ? esc_url_raw( $params['cancel_url'] ) : '';
 
+		$promo_code = '';
+		if ( ! empty( $params['promo_code'] ) ) {
+			$promo_code = sanitize_text_field( (string) $params['promo_code'] );
+		}
+
+		$priced = SAG_Settings::apply_promo_code( $amount, $promo_code );
+		if ( is_wp_error( $priced ) ) {
+			return $priced;
+		}
+
+		if ( ! empty( $priced['promo_code'] ) ) {
+			$metadata['promo_code']      = $priced['promo_code'];
+			$metadata['discount_type']   = (string) $priced['discount_type'];
+			$metadata['discount_value']  = (string) $priced['discount_value'];
+			$metadata['discount_amount'] = (string) $priced['discount_amount'];
+			$metadata['original_amount'] = (string) $amount;
+		}
+
 		return array(
-			'amount'         => $amount,
-			'currency'       => $currency,
-			'product_name'   => $product_name,
-			'quantity'       => $quantity,
-			'customer_email' => $customer_email,
-			'metadata'       => $metadata,
-			'success_url'    => SAG_Settings::resolve_success_url( $success_url ),
-			'cancel_url'     => SAG_Settings::resolve_cancel_url( $cancel_url ),
+			'amount'          => (int) $priced['amount'],
+			'original_amount' => $amount,
+			'currency'        => $currency,
+			'product_name'    => $product_name,
+			'quantity'        => $quantity,
+			'customer_email'  => $customer_email,
+			'metadata'        => $metadata,
+			'success_url'     => SAG_Settings::resolve_success_url( $success_url ),
+			'cancel_url'      => SAG_Settings::resolve_cancel_url( $cancel_url ),
+			'promo_code'      => $priced['promo_code'],
+			'discount_amount' => (int) $priced['discount_amount'],
 		);
 	}
 
@@ -182,8 +221,12 @@ class SAG_REST_API {
 
 		return new WP_REST_Response(
 			array(
-				'id'  => $session['id'],
-				'url' => $session['url'],
+				'id'              => $session['id'],
+				'url'             => $session['url'],
+				'amount'          => $args['amount'],
+				'original_amount' => $args['original_amount'],
+				'promo_code'      => $args['promo_code'],
+				'discount_amount' => $args['discount_amount'],
 			),
 			200
 		);

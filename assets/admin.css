@@ -33,3 +33,23 @@
 .sag-settings .sag-endpoint-notice code {
 	word-break: break-all;
 }
+
+.sag-settings .sag-promo-table {
+	max-width: 860px;
+	margin: 12px 0;
+}
+
+.sag-settings .sag-promo-table th,
+.sag-settings .sag-promo-table td {
+	padding: 10px 12px;
+	vertical-align: middle;
+}
+
+.sag-settings .sag-promo-table input.regular-text {
+	width: 100%;
+	max-width: 220px;
+}
+
+.sag-settings .sag-promo-table select {
+	min-width: 140px;
+}
