@@ -77,7 +77,7 @@ class SAG_Settings {
 	}
 
 	/**
-	 * Sanitize settings on save (placeholder — expanded later).
+	 * Sanitize settings on save.
 	 *
 	 * @param array $input Raw input.
 	 * @return array
@@ -92,6 +92,32 @@ class SAG_Settings {
 
 		if ( isset( $input['mode'] ) && in_array( $input['mode'], array( 'test', 'live' ), true ) ) {
 			$output['mode'] = $input['mode'];
+		}
+
+		if ( isset( $input['test_secret'] ) ) {
+			$test = sanitize_text_field( wp_unslash( $input['test_secret'] ) );
+			if ( '' === $test || 0 === strpos( $test, 'sk_test_' ) ) {
+				$output['test_secret'] = $test;
+			}
+		}
+
+		if ( isset( $input['live_secret'] ) ) {
+			$live = sanitize_text_field( wp_unslash( $input['live_secret'] ) );
+			if ( '' === $live || 0 === strpos( $live, 'sk_live_' ) ) {
+				$output['live_secret'] = $live;
+			}
+		}
+
+		if ( isset( $input['api_key'] ) ) {
+			$output['api_key'] = sanitize_text_field( wp_unslash( $input['api_key'] ) );
+		}
+
+		if ( isset( $input['success_url'] ) ) {
+			$output['success_url'] = esc_url_raw( wp_unslash( $input['success_url'] ) );
+		}
+
+		if ( isset( $input['cancel_url'] ) ) {
+			$output['cancel_url'] = esc_url_raw( wp_unslash( $input['cancel_url'] ) );
 		}
 
 		return $output;
