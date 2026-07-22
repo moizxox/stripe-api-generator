@@ -35,12 +35,36 @@ class SAG_REST_API {
 	}
 
 	/**
-	 * Placeholder permission callback — replaced with API key auth next.
+	 * Require a matching X-SAG-API-Key header.
 	 *
+	 * @param WP_REST_Request $request Request.
 	 * @return bool|WP_Error
 	 */
-	public static function check_permission() {
-		return false;
+	public static function check_permission( WP_REST_Request $request ) {
+		$expected = (string) SAG_Settings::get( 'api_key' );
+
+		if ( '' === $expected ) {
+			return new WP_Error(
+				'sag_api_key_not_configured',
+				__( 'Plugin API key is not configured.', 'stripe-api-generator' ),
+				array( 'status' => 503 )
+			);
+		}
+
+		$provided = $request->get_header( 'x-sag-api-key' );
+		if ( null === $provided || '' === $provided ) {
+			$provided = $request->get_header( 'X-SAG-API-Key' );
+		}
+
+		if ( ! is_string( $provided ) || ! hash_equals( $expected, $provided ) ) {
+			return new WP_Error(
+				'sag_unauthorized',
+				__( 'Invalid or missing API key.', 'stripe-api-generator' ),
+				array( 'status' => 401 )
+			);
+		}
+
+		return true;
 	}
 
 	/**
