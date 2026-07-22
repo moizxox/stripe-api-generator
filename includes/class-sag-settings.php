@@ -128,7 +128,24 @@ class SAG_Settings {
 				?>
 				<table class="form-table" role="presentation">
 					<tbody>
-						<!-- Fields added in subsequent commits -->
+						<tr>
+							<th scope="row"><?php echo esc_html__( 'Mode', 'stripe-api-generator' ); ?></th>
+							<td>
+								<fieldset>
+									<label>
+										<input type="radio" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[mode]" value="test" <?php checked( $settings['mode'], 'test' ); ?> />
+										<?php echo esc_html__( 'Test', 'stripe-api-generator' ); ?>
+									</label>
+									<br />
+									<label>
+										<input type="radio" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[mode]" value="live" <?php checked( $settings['mode'], 'live' ); ?> />
+										<?php echo esc_html__( 'Live', 'stripe-api-generator' ); ?>
+									</label>
+									<p class="description"><?php echo esc_html__( 'Use test keys for development and live keys for production.', 'stripe-api-generator' ); ?></p>
+								</fieldset>
+							</td>
+						</tr>
+						<!-- More fields added in subsequent commits -->
 					</tbody>
 				</table>
 				<?php submit_button( __( 'Save Settings', 'stripe-api-generator' ) ); ?>
