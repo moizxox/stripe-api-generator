@@ -68,6 +68,92 @@ class SAG_REST_API {
 	}
 
 	/**
+	 * Validate and normalize checkout request params.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array|WP_Error Normalized args or error.
+	 */
+	public static function validate_request( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = array();
+		}
+
+		$amount = isset( $params['amount'] ) ? (int) $params['amount'] : 0;
+		if ( $amount < 1 ) {
+			return new WP_Error(
+				'sag_invalid_amount',
+				__( 'amount must be a positive integer in the smallest currency unit.', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$currency = isset( $params['currency'] ) ? strtolower( sanitize_text_field( $params['currency'] ) ) : '';
+		if ( ! preg_match( '/^[a-z]{3}$/', $currency ) ) {
+			return new WP_Error(
+				'sag_invalid_currency',
+				__( 'currency must be a 3-letter ISO code (e.g. usd).', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$product_name = isset( $params['product_name'] ) ? sanitize_text_field( $params['product_name'] ) : '';
+		if ( '' === $product_name ) {
+			return new WP_Error(
+				'sag_invalid_product_name',
+				__( 'product_name is required.', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$quantity = isset( $params['quantity'] ) ? (int) $params['quantity'] : 1;
+		if ( $quantity < 1 ) {
+			return new WP_Error(
+				'sag_invalid_quantity',
+				__( 'quantity must be at least 1.', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$customer_email = '';
+		if ( ! empty( $params['customer_email'] ) ) {
+			$customer_email = sanitize_email( $params['customer_email'] );
+			if ( ! is_email( $customer_email ) ) {
+				return new WP_Error(
+					'sag_invalid_email',
+					__( 'customer_email must be a valid email address.', 'stripe-api-generator' ),
+					array( 'status' => 400 )
+				);
+			}
+		}
+
+		$metadata = array();
+		if ( isset( $params['metadata'] ) && is_array( $params['metadata'] ) ) {
+			foreach ( $params['metadata'] as $key => $value ) {
+				$clean_key = sanitize_key( (string) $key );
+				if ( '' === $clean_key ) {
+					continue;
+				}
+				$metadata[ $clean_key ] = sanitize_text_field( (string) $value );
+			}
+		}
+
+		$success_url = isset( $params['success_url'] ) ? esc_url_raw( $params['success_url'] ) : '';
+		$cancel_url  = isset( $params['cancel_url'] ) ? esc_url_raw( $params['cancel_url'] ) : '';
+
+		return array(
+			'amount'         => $amount,
+			'currency'       => $currency,
+			'product_name'   => $product_name,
+			'quantity'       => $quantity,
+			'customer_email' => $customer_email,
+			'metadata'       => $metadata,
+			'success_url'    => SAG_Settings::resolve_success_url( $success_url ),
+			'cancel_url'     => SAG_Settings::resolve_cancel_url( $cancel_url ),
+		);
+	}
+
+	/**
 	 * Placeholder checkout handler.
 	 *
 	 * @param WP_REST_Request $request Request.
