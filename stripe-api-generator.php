@@ -20,3 +20,10 @@ define( 'SAG_VERSION', '1.0.0' );
 define( 'SAG_PLUGIN_FILE', __FILE__ );
 define( 'SAG_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SAG_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+
+require_once SAG_PLUGIN_DIR . 'includes/class-sag-settings.php';
+require_once SAG_PLUGIN_DIR . 'includes/class-sag-stripe-client.php';
+require_once SAG_PLUGIN_DIR . 'includes/class-sag-rest-api.php';
+require_once SAG_PLUGIN_DIR . 'includes/class-sag-plugin.php';
+
+SAG_Plugin::instance();
