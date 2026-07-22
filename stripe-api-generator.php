@@ -26,4 +26,16 @@ require_once SAG_PLUGIN_DIR . 'includes/class-sag-stripe-client.php';
 require_once SAG_PLUGIN_DIR . 'includes/class-sag-rest-api.php';
 require_once SAG_PLUGIN_DIR . 'includes/class-sag-plugin.php';
 
+/**
+ * Seed defaults on activation (generate API key if missing).
+ */
+function sag_activate() {
+	$settings = SAG_Settings::get_all();
+	if ( empty( $settings['api_key'] ) ) {
+		$settings['api_key'] = SAG_Settings::generate_api_key();
+		update_option( SAG_Settings::OPTION_KEY, $settings );
+	}
+}
+register_activation_hook( __FILE__, 'sag_activate' );
+
 SAG_Plugin::instance();
