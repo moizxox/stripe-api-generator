@@ -45,6 +45,6 @@ class SAG_Plugin {
 	 * Register WordPress hooks.
 	 */
 	private function init_hooks() {
-		// Settings and REST API wired in later commits.
+		add_action( 'admin_init', array( 'SAG_Settings', 'register' ) );
 	}
 }
