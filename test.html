@@ -904,8 +904,12 @@
               <h3>Payment</h3>
               <p class="price-line">
                 Symposium registration:
-                <strong id="sym-price-label">£75.00</strong>
+                <strong id="sym-price-label">£35.00</strong>
               </p>
+              <p id="sym-tier-label" style="opacity: 0.9">
+                Super early bird until 31 August
+              </p>
+              <p id="sym-seats-label" style="opacity: 0.9"></p>
               <p>
                 After you submit, you will be redirected to Stripe to pay
                 securely. Your card details never touch this page.
@@ -1347,8 +1351,12 @@
               <h3>Payment</h3>
               <p class="price-line">
                 Training camp registration:
-                <strong id="camp-price-label">£50.00</strong>
+                <strong id="camp-price-label">£35.00</strong>
               </p>
+              <p id="camp-tier-label" style="opacity: 0.9">
+                Super early bird until 31 August
+              </p>
+              <p id="camp-seats-label" style="opacity: 0.9"></p>
               <p>
                 After you submit, you will be redirected to Stripe to pay
                 securely. Your card details never touch this page.
@@ -1427,21 +1435,65 @@
       var SAG_CONFIG = {
         checkoutUrl:
           "https://slateblue-pelican-238780.hostingersite.com/wp-json/sag/v1/checkout",
+        confirmUrl:
+          "https://slateblue-pelican-238780.hostingersite.com/wp-json/sag/v1/confirm",
+        availabilityUrl:
+          "https://slateblue-pelican-238780.hostingersite.com/wp-json/sag/v1/availability",
         apiKey: "d18425bcce074979001f2972b40428719d6a5fe854658aa6",
         currency: "gbp",
         products: {
           symposium: {
-            amount: 7500,
             product_name: "MASSUK Symposium Registration",
-            label: "£75.00",
           },
           camp: {
-            amount: 5000,
             product_name: "MASSUK Karate Training Camp Registration",
-            label: "£50.00",
           },
         },
       };
+
+      function londonDateString() {
+        var fmt = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Europe/London",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        });
+        return fmt.format(new Date()); // YYYY-MM-DD
+      }
+
+      function getCurrentPrice() {
+        var today = londonDateString();
+        if (today <= "2026-08-31") {
+          return {
+            amount: 3500,
+            label: "£35.00",
+            tier: "Super early bird until 31 August",
+            open: true,
+          };
+        }
+        if (today <= "2026-09-30") {
+          return {
+            amount: 4500,
+            label: "£45.00",
+            tier: "Early bird until 30 September",
+            open: true,
+          };
+        }
+        if (today <= "2026-10-17") {
+          return {
+            amount: 6500,
+            label: "£65.00",
+            tier: "Standard rate until 17 October",
+            open: true,
+          };
+        }
+        return {
+          amount: 0,
+          label: "Closed",
+          tier: "Registration closed after 17 October",
+          open: false,
+        };
+      }
 
       function selectType(type) {
         document
@@ -1527,7 +1579,9 @@
           meta.last_name = document.getElementById("camp-last-name").value;
           meta.age = document.getElementById("camp-age").value;
           var morning = form.querySelector('input[name="morning"]:checked');
-          var afternoon = form.querySelector('input[name="afternoon"]:checked');
+          var afternoon = form.querySelector(
+            'input[name="afternoon"]:checked',
+          );
           if (morning) meta.morning_session = morning.value;
           if (afternoon) meta.afternoon_session = afternoon.value;
         }
@@ -1562,8 +1616,15 @@
         e.preventDefault();
         var form = e.target;
         var product = SAG_CONFIG.products[type];
+        var price = getCurrentPrice();
+
         if (!product) {
           setSubmitState(form, false, "Unknown registration type.");
+          return false;
+        }
+
+        if (!price.open) {
+          setSubmitState(form, false, price.tier);
           return false;
         }
 
@@ -1589,11 +1650,12 @@
 
         var base = pageBaseUrl();
         var payload = {
-          amount: product.amount,
+          amount: price.amount,
           currency: SAG_CONFIG.currency,
-          product_name: product.product_name,
+          product_name: product.product_name + " (" + price.label + ")",
           quantity: 1,
           customer_email: customerEmail,
+          registration_type: type,
           success_url: base + "?payment=success",
           cancel_url: base + "?payment=cancelled",
           metadata: buildMetadata(type, form),
@@ -1650,12 +1712,36 @@
         if (el) el.classList.add("open");
       }
 
+      async function confirmPaidSession(sessionId) {
+        if (!sessionId) return;
+        try {
+          await fetch(SAG_CONFIG.confirmUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-SAG-API-Key": SAG_CONFIG.apiKey,
+            },
+            body: JSON.stringify({ session_id: sessionId }),
+          });
+        } catch (e) {
+          // Non-blocking: seat count may lag if confirm fails.
+        }
+      }
+
       function checkPaymentReturn() {
         var params = new URLSearchParams(window.location.search);
         var payment = (params.get("payment") || "").toLowerCase();
         var sag = (params.get("sag") || "").toLowerCase();
+        var sessionId = params.get("session_id") || "";
 
-        if (payment === "success" || sag === "success" || payment === "paid") {
+        if (
+          payment === "success" ||
+          sag === "success" ||
+          payment === "paid"
+        ) {
+          if (sessionId) {
+            confirmPaidSession(sessionId);
+          }
           openSagModal("modal-success");
           return;
         }
@@ -1673,11 +1759,60 @@
         }
       }
 
+      function updatePriceLabels() {
+        var price = getCurrentPrice();
+        ["sym", "camp"].forEach(function (prefix) {
+          var priceEl = document.getElementById(prefix + "-price-label");
+          var tierEl = document.getElementById(prefix + "-tier-label");
+          if (priceEl) priceEl.textContent = price.label;
+          if (tierEl) tierEl.textContent = price.tier;
+        });
+
+        document.querySelectorAll('button[type="submit"]').forEach(function (btn) {
+          btn.disabled = !price.open;
+          if (!price.open) {
+            btn.textContent = "Registration closed";
+          }
+        });
+      }
+
+      async function loadAvailability() {
+        try {
+          var response = await fetch(SAG_CONFIG.availabilityUrl, {
+            headers: { "X-SAG-API-Key": SAG_CONFIG.apiKey },
+          });
+          var data = await response.json().catch(function () {
+            return {};
+          });
+          if (!response.ok || !data.availability) return;
+
+          var sym = data.availability.symposium;
+          var camp = data.availability.camp;
+          var symEl = document.getElementById("sym-seats-label");
+          var campEl = document.getElementById("camp-seats-label");
+
+          if (symEl && sym) {
+            symEl.textContent =
+              sym.remaining +
+              " of " +
+              sym.capacity +
+              " symposium places remaining";
+          }
+          if (campEl && camp) {
+            campEl.textContent =
+              camp.remaining +
+              " of " +
+              camp.capacity +
+              " training camp places remaining";
+          }
+        } catch (e) {
+          // Ignore availability errors on first paint.
+        }
+      }
+
       (function init() {
-        var sym = document.getElementById("sym-price-label");
-        var camp = document.getElementById("camp-price-label");
-        if (sym) sym.textContent = SAG_CONFIG.products.symposium.label;
-        if (camp) camp.textContent = SAG_CONFIG.products.camp.label;
+        updatePriceLabels();
+        loadAvailability();
         checkPaymentReturn();
       })();
     </script>
