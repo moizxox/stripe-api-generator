@@ -113,6 +113,82 @@ class SAG_Stripe_Client {
 	}
 
 	/**
+	 * Perform a GET request to the Stripe API.
+	 *
+	 * @param string $path Endpoint path.
+	 * @return array|WP_Error
+	 */
+	public function get( $path ) {
+		if ( ! $this->has_secret_key() ) {
+			return new WP_Error(
+				'sag_missing_secret',
+				__( 'Stripe secret key is not configured for the active mode.', 'stripe-api-generator' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		$url = self::API_BASE . $path;
+
+		$response = wp_remote_get(
+			$url,
+			array(
+				'timeout' => 30,
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $this->secret_key,
+				),
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error(
+				'sag_http_error',
+				$response->get_error_message(),
+				array( 'status' => 502 )
+			);
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$raw  = wp_remote_retrieve_body( $response );
+		$data = json_decode( $raw, true );
+
+		if ( ! is_array( $data ) ) {
+			return new WP_Error(
+				'sag_invalid_response',
+				__( 'Invalid response from Stripe.', 'stripe-api-generator' ),
+				array( 'status' => 502 )
+			);
+		}
+
+		if ( $code < 200 || $code >= 300 ) {
+			$message = isset( $data['error']['message'] )
+				? $data['error']['message']
+				: __( 'Stripe API request failed.', 'stripe-api-generator' );
+
+			return new WP_Error(
+				'sag_stripe_error',
+				$message,
+				array(
+					'status' => $code >= 400 && $code < 600 ? $code : 502,
+					'stripe' => $data['error'] ?? null,
+				)
+			);
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Retrieve a Checkout Session by id.
+	 *
+	 * @param string $session_id Session id.
+	 * @return array|WP_Error
+	 */
+	public function get_checkout_session( $session_id ) {
+		$session_id = rawurlencode( (string) $session_id );
+		return $this->get( '/checkout/sessions/' . $session_id );
+	}
+
+	/**
 	 * Create a Stripe Checkout Session.
 	 *
 	 * @param array $args {
