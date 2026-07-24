@@ -41,13 +41,17 @@ class SAG_Settings {
 	 */
 	public static function defaults() {
 		return array(
-			'mode'        => 'test',
-			'test_secret' => '',
-			'live_secret' => '',
-			'api_key'     => '',
-			'success_url' => '',
-			'cancel_url'  => '',
-			'promo_codes' => array(),
+			'mode'                => 'test',
+			'test_secret'         => '',
+			'live_secret'         => '',
+			'api_key'             => '',
+			'success_url'         => '',
+			'cancel_url'          => '',
+			'promo_codes'         => array(),
+			'symposium_capacity'  => 220,
+			'camp_capacity'       => 120,
+			'symposium_sold'      => 0,
+			'camp_sold'           => 0,
 		);
 	}
 
@@ -136,6 +140,14 @@ class SAG_Settings {
 			return array();
 		}
 
+		$current_uses = array();
+		foreach ( self::get( 'promo_codes', array() ) as $existing ) {
+			if ( ! is_array( $existing ) || empty( $existing['code'] ) ) {
+				continue;
+			}
+			$current_uses[ strtoupper( (string) $existing['code'] ) ] = isset( $existing['uses'] ) ? (int) $existing['uses'] : 0;
+		}
+
 		$clean = array();
 		$seen  = array();
 
@@ -163,11 +175,21 @@ class SAG_Settings {
 			if ( 'percent' === $type ) {
 				$value = min( 100, max( 0.01, $value ) );
 			} else {
-				// Fixed amount stored in major units in admin (e.g. 10.00 GBP), convert to minor units.
 				$value = (int) round( $value * 100 );
 				if ( $value < 1 ) {
 					continue;
 				}
+			}
+
+			$max_uses = isset( $row['max_uses'] ) ? (int) $row['max_uses'] : 0;
+			if ( $max_uses < 0 ) {
+				$max_uses = 0;
+			}
+
+			$uses = isset( $current_uses[ $code ] ) ? (int) $current_uses[ $code ] : 0;
+			if ( isset( $row['uses'] ) && '' !== $row['uses'] && is_numeric( $row['uses'] ) ) {
+				// Allow admin override of used count.
+				$uses = max( 0, (int) $row['uses'] );
 			}
 
 			$lookup = strtolower( $code );
@@ -177,13 +199,42 @@ class SAG_Settings {
 			$seen[ $lookup ] = true;
 
 			$clean[] = array(
-				'code'  => $code,
-				'type'  => $type,
-				'value' => $value,
+				'code'     => $code,
+				'type'     => $type,
+				'value'    => $value,
+				'max_uses' => $max_uses,
+				'uses'     => $uses,
 			);
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * Increment promo use count after a paid registration.
+	 *
+	 * @param array  $promos Promo rows.
+	 * @param string $code   Promo code.
+	 * @return array
+	 */
+	public static function increment_promo_use( $promos, $code ) {
+		if ( ! is_array( $promos ) ) {
+			return array();
+		}
+
+		$code = strtoupper( preg_replace( '/\s+/', '', (string) $code ) );
+		foreach ( $promos as $i => $row ) {
+			if ( ! is_array( $row ) || empty( $row['code'] ) ) {
+				continue;
+			}
+			if ( strtoupper( (string) $row['code'] ) !== $code ) {
+				continue;
+			}
+			$promos[ $i ]['uses'] = max( 0, (int) ( isset( $row['uses'] ) ? $row['uses'] : 0 ) ) + 1;
+			break;
+		}
+
+		return $promos;
 	}
 
 	/**
@@ -236,6 +287,16 @@ class SAG_Settings {
 			return new WP_Error(
 				'sag_invalid_promo',
 				__( 'Invalid promo code.', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$max_uses = isset( $promo['max_uses'] ) ? (int) $promo['max_uses'] : 0;
+		$uses     = isset( $promo['uses'] ) ? (int) $promo['uses'] : 0;
+		if ( $max_uses > 0 && $uses >= $max_uses ) {
+			return new WP_Error(
+				'sag_promo_exhausted',
+				__( 'This promo code has reached its usage limit.', 'stripe-api-generator' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -361,6 +422,12 @@ class SAG_Settings {
 			$output['promo_codes'] = array();
 		}
 
+		foreach ( array( 'symposium_capacity', 'camp_capacity', 'symposium_sold', 'camp_sold' ) as $cap_key ) {
+			if ( isset( $input[ $cap_key ] ) ) {
+				$output[ $cap_key ] = max( 0, (int) $input[ $cap_key ] );
+			}
+		}
+
 		return $output;
 	}
 
@@ -408,9 +475,25 @@ class SAG_Settings {
 		if ( empty( $promos ) ) {
 			$promos = array(
 				array(
-					'code'  => '',
-					'type'  => 'percent',
-					'value' => '',
+					'code'     => 'MASSUK10',
+					'type'     => 'percent',
+					'value'    => 10,
+					'max_uses' => 10,
+					'uses'     => 0,
+				),
+				array(
+					'code'     => 'MASSUK25',
+					'type'     => 'percent',
+					'value'    => 25,
+					'max_uses' => 10,
+					'uses'     => 0,
+				),
+				array(
+					'code'     => 'MASSUK40',
+					'type'     => 'percent',
+					'value'    => 40,
+					'max_uses' => 5,
+					'uses'     => 0,
 				),
 			);
 		}
@@ -492,17 +575,36 @@ class SAG_Settings {
 								<p class="description"><?php echo esc_html__( 'Used when the request does not include cancel_url. Example: https://yoursite.com/?payment=cancelled', 'stripe-api-generator' ); ?></p>
 							</td>
 						</tr>
+						<tr>
+							<th scope="row"><?php echo esc_html__( 'Seat limits', 'stripe-api-generator' ); ?></th>
+							<td>
+								<label for="sag_symposium_capacity"><?php echo esc_html__( 'Symposium capacity', 'stripe-api-generator' ); ?></label>
+								<input type="number" min="0" class="small-text" id="sag_symposium_capacity" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[symposium_capacity]" value="<?php echo esc_attr( (string) $settings['symposium_capacity'] ); ?>" />
+								&nbsp;
+								<label for="sag_symposium_sold"><?php echo esc_html__( 'Sold', 'stripe-api-generator' ); ?></label>
+								<input type="number" min="0" class="small-text" id="sag_symposium_sold" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[symposium_sold]" value="<?php echo esc_attr( (string) $settings['symposium_sold'] ); ?>" />
+								<br /><br />
+								<label for="sag_camp_capacity"><?php echo esc_html__( 'Training camp capacity', 'stripe-api-generator' ); ?></label>
+								<input type="number" min="0" class="small-text" id="sag_camp_capacity" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[camp_capacity]" value="<?php echo esc_attr( (string) $settings['camp_capacity'] ); ?>" />
+								&nbsp;
+								<label for="sag_camp_sold"><?php echo esc_html__( 'Sold', 'stripe-api-generator' ); ?></label>
+								<input type="number" min="0" class="small-text" id="sag_camp_sold" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[camp_sold]" value="<?php echo esc_attr( (string) $settings['camp_sold'] ); ?>" />
+								<p class="description"><?php echo esc_html__( 'Sold counts increase automatically after successful Stripe payment confirmation. You can adjust them manually if needed.', 'stripe-api-generator' ); ?></p>
+							</td>
+						</tr>
 					</tbody>
 				</table>
 
 				<h2><?php echo esc_html__( 'Promo codes', 'stripe-api-generator' ); ?></h2>
-				<p class="description"><?php echo esc_html__( 'Optional codes customers can enter on the registration form. Percent = % off. Fixed = amount off in your currency (e.g. 10.00 = £10.00).', 'stripe-api-generator' ); ?></p>
+				<p class="description"><?php echo esc_html__( 'Optional codes for selected delegates. Percent = % off. Max uses = 0 means unlimited. Suggested starter codes: MASSUK10 (10% / 10 uses), MASSUK25 (25% / 10 uses), MASSUK40 (40% / 5 uses). These are managed in this plugin — not in Stripe.', 'stripe-api-generator' ); ?></p>
 				<table class="widefat striped sag-promo-table" id="sag-promo-table">
 					<thead>
 						<tr>
 							<th><?php echo esc_html__( 'Code', 'stripe-api-generator' ); ?></th>
 							<th><?php echo esc_html__( 'Discount type', 'stripe-api-generator' ); ?></th>
 							<th><?php echo esc_html__( 'Value', 'stripe-api-generator' ); ?></th>
+							<th><?php echo esc_html__( 'Max uses', 'stripe-api-generator' ); ?></th>
+							<th><?php echo esc_html__( 'Used', 'stripe-api-generator' ); ?></th>
 							<th><?php echo esc_html__( 'Remove', 'stripe-api-generator' ); ?></th>
 						</tr>
 					</thead>
@@ -520,6 +622,12 @@ class SAG_Settings {
 								</td>
 								<td>
 									<input type="number" step="0.01" min="0" class="small-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[promo_codes][<?php echo esc_attr( (string) $index ); ?>][value]" value="<?php echo esc_attr( self::promo_value_for_input( $row ) ); ?>" placeholder="10" />
+								</td>
+								<td>
+									<input type="number" min="0" class="small-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[promo_codes][<?php echo esc_attr( (string) $index ); ?>][max_uses]" value="<?php echo esc_attr( isset( $row['max_uses'] ) ? (string) (int) $row['max_uses'] : '0' ); ?>" placeholder="10" />
+								</td>
+								<td>
+									<input type="number" min="0" class="small-text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[promo_codes][<?php echo esc_attr( (string) $index ); ?>][uses]" value="<?php echo esc_attr( isset( $row['uses'] ) ? (string) (int) $row['uses'] : '0' ); ?>" />
 								</td>
 								<td>
 									<button type="button" class="button sag-remove-promo"><?php echo esc_html__( 'Remove', 'stripe-api-generator' ); ?></button>
@@ -582,6 +690,8 @@ class SAG_Settings {
 							'<option value="fixed">Fixed amount</option>' +
 						'</select></td>' +
 						'<td><input type="number" step="0.01" min="0" class="small-text" name="' + optionKey + '[promo_codes][' + i + '][value]" value="" placeholder="10" /></td>' +
+						'<td><input type="number" min="0" class="small-text" name="' + optionKey + '[promo_codes][' + i + '][max_uses]" value="10" placeholder="10" /></td>' +
+						'<td><input type="number" min="0" class="small-text" name="' + optionKey + '[promo_codes][' + i + '][uses]" value="0" /></td>' +
 						'<td><button type="button" class="button sag-remove-promo">Remove</button></td>';
 					rows.appendChild(tr);
 					bindRemove(tr.querySelector('.sag-remove-promo'));
