@@ -53,3 +53,7 @@
 .sag-settings .sag-promo-table select {
 	min-width: 140px;
 }
+
+.sag-settings .sag-promo-table .small-text {
+	width: 70px;
+}
