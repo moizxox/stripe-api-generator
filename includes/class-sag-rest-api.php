@@ -32,6 +32,26 @@ class SAG_REST_API {
 				'permission_callback' => array( __CLASS__, 'check_permission' ),
 			)
 		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/availability',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( __CLASS__, 'get_availability' ),
+				'permission_callback' => array( __CLASS__, 'check_permission' ),
+			)
+		);
+
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/confirm',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'confirm_payment' ),
+				'permission_callback' => array( __CLASS__, 'check_permission' ),
+			)
+		);
 	}
 
 	/**
@@ -83,6 +103,36 @@ class SAG_REST_API {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Ensure success URL includes Stripe session id placeholder.
+	 *
+	 * @param string $url Success URL.
+	 * @return string
+	 */
+	public static function with_session_id_placeholder( $url ) {
+		$url = (string) $url;
+		if ( false !== strpos( $url, '{CHECKOUT_SESSION_ID}' ) ) {
+			return $url;
+		}
+
+		$sep = ( false === strpos( $url, '?' ) ) ? '?' : '&';
+		return $url . $sep . 'session_id={CHECKOUT_SESSION_ID}';
+	}
+
+	/**
+	 * Availability snapshot.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function get_availability() {
+		return new WP_REST_Response(
+			array(
+				'availability' => SAG_Registrations::availability(),
+			),
+			200
+		);
 	}
 
 	/**
@@ -156,6 +206,28 @@ class SAG_REST_API {
 			}
 		}
 
+		$registration_type = '';
+		if ( ! empty( $metadata['registration_type'] ) ) {
+			$registration_type = sanitize_key( $metadata['registration_type'] );
+		} elseif ( ! empty( $params['registration_type'] ) ) {
+			$registration_type = sanitize_key( (string) $params['registration_type'] );
+		}
+
+		if ( '' === $registration_type ) {
+			return new WP_Error(
+				'sag_missing_registration_type',
+				__( 'registration_type is required (symposium or camp).', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$capacity_ok = SAG_Registrations::assert_has_capacity( $registration_type );
+		if ( is_wp_error( $capacity_ok ) ) {
+			return $capacity_ok;
+		}
+
+		$metadata['registration_type'] = $registration_type;
+
 		$success_url = isset( $params['success_url'] ) ? esc_url_raw( $params['success_url'] ) : '';
 		$cancel_url  = isset( $params['cancel_url'] ) ? esc_url_raw( $params['cancel_url'] ) : '';
 
@@ -178,17 +250,18 @@ class SAG_REST_API {
 		}
 
 		return array(
-			'amount'          => (int) $priced['amount'],
-			'original_amount' => $amount,
-			'currency'        => $currency,
-			'product_name'    => $product_name,
-			'quantity'        => $quantity,
-			'customer_email'  => $customer_email,
-			'metadata'        => $metadata,
-			'success_url'     => SAG_Settings::resolve_success_url( $success_url ),
-			'cancel_url'      => SAG_Settings::resolve_cancel_url( $cancel_url ),
-			'promo_code'      => $priced['promo_code'],
-			'discount_amount' => (int) $priced['discount_amount'],
+			'amount'             => (int) $priced['amount'],
+			'original_amount'    => $amount,
+			'currency'           => $currency,
+			'product_name'       => $product_name,
+			'quantity'           => $quantity,
+			'customer_email'     => $customer_email,
+			'metadata'           => $metadata,
+			'success_url'        => self::with_session_id_placeholder( SAG_Settings::resolve_success_url( $success_url ) ),
+			'cancel_url'         => SAG_Settings::resolve_cancel_url( $cancel_url ),
+			'promo_code'         => $priced['promo_code'],
+			'discount_amount'    => (int) $priced['discount_amount'],
+			'registration_type'  => $registration_type,
 		);
 	}
 
@@ -221,14 +294,64 @@ class SAG_REST_API {
 
 		return new WP_REST_Response(
 			array(
-				'id'              => $session['id'],
-				'url'             => $session['url'],
-				'amount'          => $args['amount'],
-				'original_amount' => $args['original_amount'],
-				'promo_code'      => $args['promo_code'],
-				'discount_amount' => $args['discount_amount'],
+				'id'                => $session['id'],
+				'url'               => $session['url'],
+				'amount'            => $args['amount'],
+				'original_amount'   => $args['original_amount'],
+				'promo_code'        => $args['promo_code'],
+				'discount_amount'   => $args['discount_amount'],
+				'registration_type' => $args['registration_type'],
+				'availability'      => SAG_Registrations::availability(),
 			),
 			200
 		);
+	}
+
+	/**
+	 * Confirm a paid Checkout Session and update seat / promo counters.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function confirm_payment( WP_REST_Request $request ) {
+		$params = $request->get_json_params();
+		if ( ! is_array( $params ) ) {
+			$params = array();
+		}
+
+		$session_id = isset( $params['session_id'] ) ? sanitize_text_field( (string) $params['session_id'] ) : '';
+		if ( '' === $session_id ) {
+			return new WP_Error(
+				'sag_missing_session',
+				__( 'session_id is required.', 'stripe-api-generator' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$client  = new SAG_Stripe_Client( SAG_Settings::get_active_secret_key() );
+		$session = $client->get_checkout_session( $session_id );
+		if ( is_wp_error( $session ) ) {
+			return $session;
+		}
+
+		$payment_status = isset( $session['payment_status'] ) ? (string) $session['payment_status'] : '';
+		if ( 'paid' !== $payment_status ) {
+			return new WP_Error(
+				'sag_payment_not_paid',
+				__( 'Payment is not completed yet.', 'stripe-api-generator' ),
+				array( 'status' => 402 )
+			);
+		}
+
+		$meta = isset( $session['metadata'] ) && is_array( $session['metadata'] ) ? $session['metadata'] : array();
+		$type = isset( $meta['registration_type'] ) ? sanitize_key( (string) $meta['registration_type'] ) : '';
+		$promo = isset( $meta['promo_code'] ) ? sanitize_text_field( (string) $meta['promo_code'] ) : '';
+
+		$result = SAG_Registrations::confirm_paid_session( $session_id, $type, $promo );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return new WP_REST_Response( $result, 200 );
 	}
 }
