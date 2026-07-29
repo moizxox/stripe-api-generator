@@ -38,6 +38,8 @@ function muk_load_files() {
 	require_once MUK_PLUGIN_DIR . 'includes/class-muk-plugin.php';
 }
 
+// module 
+
 /**
  * Seed defaults on activation (generate API key if missing).
  */
