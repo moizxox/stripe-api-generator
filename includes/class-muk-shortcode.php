@@ -1,8 +1,9 @@
 <?php
 /**
- * Frontend shortcode: renders the registration page markup from test.html
- * so it can be dropped into any page/post with [muk_registration_form]
- * instead of pasting the raw HTML file into a text block.
+ * Frontend shortcode: renders the registration form from test.html.
+ *
+ * Put [muk_registration_form] on any page. Edit the plugin file
+ * test.html to change the form — no wp-admin Edit tab.
  *
  * @package Stripe_API_Generator
  */
@@ -21,12 +22,7 @@ class MUK_Shortcode {
 	}
 
 	/**
-	 * Output the registration form.
-	 *
-	 * The form lives in test.html (self-contained style + markup + script).
-	 * We pull the <style> and <body> contents out of that file at render
-	 * time, so editing test.html is enough to update the shortcode output
-	 * too — there is nothing to keep in sync by hand.
+	 * Output the registration form from test.html.
 	 *
 	 * @return string
 	 */
@@ -56,16 +52,12 @@ class MUK_Shortcode {
 			return '<p>' . esc_html__( 'Registration form markup could not be parsed from test.html.', 'massuk-configuration' ) . '</p>';
 		}
 
-		// Auto-fill the plugin API key from settings so nobody has to hand-edit
-		// test.html's MUK_CONFIG.apiKey placeholder after every change.
+		// Inject the plugin API key so test.html never needs hand-editing for that.
 		$api_key = (string) MUK_Settings::get( 'api_key' );
 		$body    = str_replace( 'REPLACE_WITH_PLUGIN_API_KEY', esc_js( $api_key ), $body );
 
-		// Note: these styles are page-wide (same as pasting test.html's
-		// <style> block into an Elementor HTML widget), not scoped to the
-		// wrapper below. Class names inside test.html were written for a
-		// standalone page, so keep this shortcode to one instance per page.
-
+		// Styles are page-wide (same as pasting the file into an HTML widget).
+		// Keep one shortcode instance per page.
 		return '<div class="muk-registration-form-wrapper">'
 			. ( $style ? '<style>' . $style . '</style>' : '' )
 			. $body

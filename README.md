@@ -27,7 +27,20 @@ WordPress plugin for MASSUK registration: Stripe Checkout, seat capacity, promo 
 | **Registrations** | Every complete form submission — filter by type/status/search, View for full JSON |
 | **Settings** | Pricing schedule, default price overrides, seat capacities, product names, intro copy |
 | **Email** | Sender, MailerLite token/groups, paid/failed/cancelled email templates |
-| **Edit** | Raw HTML/CSS/JS editor for `test.html` (rewrites the file on disk) |
+
+---
+
+## Frontend form (`test.html`)
+
+The registration UI lives in one file: **`test.html`** in the plugin folder.
+
+1. Edit `test.html` locally (HTML, CSS, and JS together)
+2. Upload / deploy the updated file into `wp-content/plugins/massuk-configuration/`
+3. Put **`[muk_registration_form]`** on the registration page (Shortcode block or Elementor Shortcode widget)
+
+The shortcode reads `test.html` on every page load and injects the plugin API key automatically. There is no admin Edit tab — change the file, redeploy, done.
+
+Use the shortcode once per page (CSS is page-wide). Do not paste the raw HTML into a normal paragraph block (it will show as text).
 
 ---
 
@@ -371,17 +384,6 @@ curl -X POST 'https://YOUR-SITE/wp-json/muk/v1/confirm' \
 **Default price (override)** for Symposium or Camp: if set, it always wins over the schedule. Leave blank (“None”) to follow the calendar tabs.
 
 Checkout rejects amounts that don’t match the active price.
-
----
-
-## Frontend shortcode
-
-`[muk_registration_form]` reads `test.html` and injects the plugin API key automatically.
-
-Use a **Shortcode** block / Elementor Shortcode widget — not a normal paragraph (that escapes HTML).  
-CSS is page-wide — one shortcode instance per page.
-
-Or paste `test.html` into an Elementor **HTML** widget (then set API key yourself or keep using the shortcode).
 
 ---
 

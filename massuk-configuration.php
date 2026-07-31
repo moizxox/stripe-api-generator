@@ -34,7 +34,6 @@ function muk_load_files() {
 	require_once MUK_PLUGIN_DIR . 'includes/class-muk-stripe-client.php';
 	require_once MUK_PLUGIN_DIR . 'includes/class-muk-rest-api.php';
 	require_once MUK_PLUGIN_DIR . 'includes/class-muk-shortcode.php';
-	require_once MUK_PLUGIN_DIR . 'includes/class-muk-editor.php';
 	require_once MUK_PLUGIN_DIR . 'includes/class-muk-plugin.php';
 }
 

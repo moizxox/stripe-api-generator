@@ -156,21 +156,6 @@
 	padding-bottom: 6px;
 }
 
-.muk-settings .muk-code-box {
-	width: 100%;
-	min-height: 220px;
-	font-family: Consolas, Monaco, monospace;
-	font-size: 13px;
-	line-height: 1.5;
-	tab-size: 2;
-	background: var(--muk-navy-deep);
-	color: #e6e6f0;
-	border: 1px solid var(--muk-navy);
-	border-radius: 8px;
-	padding: 14px;
-	margin-bottom: 18px;
-}
-
 .muk-settings .muk-registrations-filters {
 	display: flex;
 	flex-wrap: wrap;

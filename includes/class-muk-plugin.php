@@ -53,7 +53,6 @@ class MUK_Plugin {
 		add_action( 'rest_api_init', array( 'MUK_REST_API', 'register_routes' ) );
 		add_action( 'rest_api_init', array( 'MUK_REST_API', 'register_cors' ) );
 		add_action( 'init', array( 'MUK_Shortcode', 'register' ) );
-		add_action( 'admin_post_muk_save_editor', array( 'MUK_Editor', 'handle_save' ) );
 	}
 
 	/**

@@ -630,7 +630,6 @@ class MUK_Settings {
 			'registrations' => __( 'Registrations', 'massuk-configuration' ),
 			'settings'      => __( 'Settings', 'massuk-configuration' ),
 			'email'         => __( 'Email', 'massuk-configuration' ),
-			'edit'          => __( 'Edit', 'massuk-configuration' ),
 		);
 	}
 
@@ -669,6 +668,8 @@ class MUK_Settings {
 					&nbsp;|&nbsp;
 					<strong><?php echo esc_html__( 'Shortcode:', 'massuk-configuration' ); ?></strong>
 					<code>[muk_registration_form]</code>
+					&nbsp;|&nbsp;
+					<span class="description"><?php echo esc_html__( 'Frontend form is the plugin file test.html — edit that file and re-upload to update the page.', 'massuk-configuration' ); ?></span>
 				</p>
 			</div>
 
@@ -695,9 +696,6 @@ class MUK_Settings {
 						break;
 					case 'email':
 						self::render_tab_email( $settings );
-						break;
-					case 'edit':
-						self::render_tab_edit();
 						break;
 					default:
 						self::render_tab_stripe( $settings );
@@ -1411,42 +1409,6 @@ class MUK_Settings {
 			applyProviderVisibility();
 		})();
 		</script>
-		<?php
-	}
-
-	/** Edit tab: raw HTML/CSS/JS editor for test.html. */
-	private static function render_tab_edit() {
-		$parts = MUK_Editor::read_parts();
-		if ( is_wp_error( $parts ) ) {
-			echo '<div class="notice notice-error inline"><p>' . esc_html( $parts->get_error_message() ) . '</p></div>';
-			return;
-		}
-		if ( isset( $_GET['muk_saved'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			if ( 'error' === $_GET['muk_saved'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				$error = get_transient( 'muk_editor_error' );
-				delete_transient( 'muk_editor_error' );
-				echo '<div class="notice notice-error inline"><p>' . esc_html( $error ? $error : __( 'Could not save.', 'massuk-configuration' ) ) . '</p></div>';
-			} else {
-				echo '<div class="notice notice-success inline"><p>' . esc_html__( 'test.html saved.', 'massuk-configuration' ) . '</p></div>';
-			}
-		}
-		?>
-		<p class="description"><?php echo esc_html__( 'Edit the registration page directly. This changes test.html, which powers both the [muk_registration_form] shortcode and direct HTML-widget embeds.', 'massuk-configuration' ); ?></p>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-			<?php wp_nonce_field( 'muk_save_editor' ); ?>
-			<input type="hidden" name="action" value="muk_save_editor" />
-
-			<h2><?php echo esc_html__( 'HTML', 'massuk-configuration' ); ?></h2>
-			<textarea name="muk_editor_html" class="muk-code-box" spellcheck="false"><?php echo esc_textarea( $parts['html'] ); ?></textarea>
-
-			<h2><?php echo esc_html__( 'CSS', 'massuk-configuration' ); ?></h2>
-			<textarea name="muk_editor_css" class="muk-code-box" spellcheck="false"><?php echo esc_textarea( $parts['css'] ); ?></textarea>
-
-			<h2><?php echo esc_html__( 'JS', 'massuk-configuration' ); ?></h2>
-			<textarea name="muk_editor_js" class="muk-code-box" spellcheck="false"><?php echo esc_textarea( $parts['js'] ); ?></textarea>
-
-			<?php submit_button( __( 'Save test.html', 'massuk-configuration' ) ); ?>
-		</form>
 		<?php
 	}
 
