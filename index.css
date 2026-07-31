@@ -1,0 +1,87 @@
+.gtranslate_wrapper{
+    display:inline-flex !important;
+    align-items:stretch !important;
+    background-color:#000000 !important;
+    border:1px solid #fbbe3f !important;
+    border-radius:8px !important;
+    overflow:hidden !important; /* keeps the rounded corners clean */
+    transition:background-color .2s ease, border-color .2s ease;
+}
+
+.gtranslate_wrapper .gt_selector,
+select.gt_selector.notranslate{
+ 
+
+    background-color:transparent !important; /* wrapper now provides the background */
+    background-image:none !important;
+    color:#ffffff !important;
+
+    border:none !important; /* wrapper now provides the border */
+    border-radius:0 !important;
+
+    padding:8px 8px 8px 14px !important; /* no extra right padding needed, arrow has its own box now */
+    font-size:14px !important;
+    font-weight:600 !important;
+    letter-spacing:.02em !important;
+    line-height:1.4 !important;
+
+    cursor:pointer;
+    outline:none;
+    flex:1 1 auto;
+}
+
+/* Hide old IE/Edge native arrow */
+.gtranslate_wrapper .gt_selector::-ms-expand{
+    display:none !important;
+}
+
+/* Whole box hover state */
+.gtranslate_wrapper:hover{
+    background-color:#fbbe3f !important;
+    border-color:#000000 !important;
+    box-shadow:0 4px 14px rgba(251,190,63,.35);
+}
+.gtranslate_wrapper:hover .gt_selector{
+    color:#000000 !important;
+}
+
+/* Focus state (keyboard accessibility) */
+.gtranslate_wrapper .gt_selector:focus{
+    box-shadow:0 0 0 3px rgba(251,190,63,.45) inset;
+}
+
+/* Options list, where the browser allows styling it */
+.gtranslate_wrapper .gt_selector option{
+    background-color:#000000;
+    color:#ffffff;
+    font-weight:500;
+    padding:10px;
+}
+
+/* ----------------------------------------------------------
+   ARROW — a real flex item placed after the select, not an
+   overlay, so it can never be hidden behind the native widget.
+   ---------------------------------------------------------- */
+.gtranslate_wrapper::after{
+    content:\"\";
+    flex:0 0 34px!important;
+    align-self:stretch;
+    pointer-events:none;
+
+    background-color:#ffffff; /* arrow\'s visible color */
+    -webkit-mask-image:url(\"https://www.mmpas.com/wp-content/uploads/2026/07/Vector.svg\");
+    mask-image:url(\"https://www.mmpas.com/wp-content/uploads/2026/07/Vector.svg\");
+    -webkit-mask-repeat:no-repeat;
+    mask-repeat:no-repeat;
+    -webkit-mask-position:center;
+    mask-position:center;
+    -webkit-mask-size:12px 12px;
+    mask-size:12px 12px;
+
+    transition:background-color .2s ease;
+}
+
+/* Flip arrow to black on hover so it stays visible on the gold background */
+.gtranslate_wrapper:hover::after{
+    background-color:#000000;
+}
