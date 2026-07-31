@@ -1,155 +1,442 @@
 # Massuk Configuration
 
-A WordPress plugin that runs the MASSUK registration forms end-to-end: Stripe Checkout, seat capacity, promo codes, transactional emails, MailerLite sync, and a database record of every complete form submission — all configurable from a tabbed wp-admin screen at **Settings → Massuk Configuration**.
+WordPress plugin for MASSUK registration: Stripe Checkout, seat capacity, promo codes, transactional emails, MailerLite sync, and a full record of every form submission. Configure everything at **Settings → Massuk Configuration**.
+
+**Version:** 1.1.0  
+**Shortcode:** `[muk_registration_form]`
+
+---
 
 ## Install
 
 1. Copy this folder to `wp-content/plugins/massuk-configuration`
-2. Activate **Massuk Configuration** in WordPress
+2. Activate **Massuk Configuration**
 3. Open **Settings → Massuk Configuration**
-4. On the **Stripe** tab: paste your Stripe **test** and **live** secret keys, set the **Mode**, and generate a **Plugin API Key**
-5. Add `[muk_registration_form]` to your registration page
+4. **Stripe** tab: paste Test (and Live) secret keys, set **Mode = Test**, generate a **Plugin API Key**, save webhook signing secrets
+5. **Settings** tab: set capacities, pricing schedule, product names
+6. Put `[muk_registration_form]` on your registration page
+
+---
 
 ## Admin tabs
 
-| Tab | What it's for |
+| Tab | Purpose |
 |---|---|
-| **Stripe** | Test/Live mode toggle (only the active mode's fields are shown), secret keys, webhook signing secrets, plugin API key, success/cancel URLs |
-| **Discounts** | Promo codes — code, percent/fixed discount, max uses, uses so far |
-| **Registrations** | Every complete form submission, filterable by type/status/search, with a "View" button showing the full raw submission |
-| **Settings** | Pricing schedule, per-type default/fallback price, seat capacities, product names, registration-page intro text, Symposium promo box on/off |
-| **Email** | Sender address, MailerLite token/group, and editable email subject/body templates for paid/failed/cancelled |
-| **Edit** | Raw HTML / CSS / JS editor for `test.html` — saves straight back to the file |
+| **Stripe** | Test/Live mode, secret keys, webhook signing secrets, plugin API key, success/cancel URLs |
+| **Discounts** | Promo codes (percent/fixed, max uses, uses so far) |
+| **Registrations** | Every complete form submission — filter by type/status/search, View for full JSON |
+| **Settings** | Pricing schedule, default price overrides, seat capacities, product names, intro copy |
+| **Email** | Sender, MailerLite token/groups, paid/failed/cancelled email templates |
+| **Edit** | Raw HTML/CSS/JS editor for `test.html` (rewrites the file on disk) |
 
-## Payment workflow
+---
 
-The plugin creates a persistent payment record (`wp_muk_payments`) and a complete form-submission record (`wp_muk_submissions`) before redirecting the customer to Stripe. Stripe then calls the signed webhook, which updates both records, confirms capacity, sends a transactional email, and can synchronise a paid customer to MailerLite.
+## Visual payment flow
 
-### Registrations table (`wp_muk_submissions`)
+This is what happens from the moment a visitor lands on the registration page until their payment is confirmed in WordPress.
 
-Every field submitted on either form is captured here — not just the payment metadata — with real columns for name, email, phone, date of birth, guardian details, dietary requirements, medical/SEN/access details, sparring-kit confirmation, and promo code, plus a full JSON copy of the raw submission. View and filter it from the **Registrations** tab.
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│  1. VISITOR lands on registration page                                  │
+│     Shortcode renders test.html                                         │
+│     Browser calls GET /wp-json/muk/v1/config  (+ availability)          │
+│     → Shows live price, seats left, product names, intro copy           │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  2. VISITOR fills Symposium or Training Camp form → Submit              │
+│     Browser POST /wp-json/muk/v1/checkout                               │
+│     Header: X-MUK-API-Key                                               │
+│                                                                         │
+│     Plugin checks:                                                      │
+│       • API key valid                                                   │
+│       • registration_type = symposium|camp                              │
+│       • amount matches current configured price                         │
+│       • seats remaining                                                 │
+│       • promo code (if any)                                             │
+│                                                                         │
+│     Then creates:                                                       │
+│       • Stripe Checkout Session                                         │
+│       • wp_muk_payments row     (status = pending)                      │
+│       • wp_muk_submissions row  (status = pending, full form JSON)      │
+│                                                                         │
+│     Returns { id, url } → browser redirects to Stripe                   │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  3. STRIPE CHECKOUT PAGE                                                │
+│     Customer pays (or cancels / abandons)                               │
+└──────────────┬──────────────────────────────┬───────────────────────────┘
+               │                              │
+               │ success                      │ cancel / abandon
+               ▼                              ▼
+┌──────────────────────────────┐   ┌──────────────────────────────────────┐
+│ 4a. Redirect back to site    │   │ 4b. Redirect to ?payment=cancelled   │
+│     ?payment=success         │   │     → Cancel modal (UI only)         │
+│     &session_id=cs_xxx       │   │                                      │
+│                              │   │  OR session expires → Stripe sends   │
+│  Frontend:                   │   │  checkout.session.expired webhook    │
+│  • Opens SUCCESS MODAL       │   │  → status = cancelled in DB          │
+│    (from URL params — see    │   └──────────────────────────────────────┘
+│     “Known loopholes”)       │
+│  • Calls POST /confirm       │
+│    (backup path; see below)  │
+└──────────────┬───────────────┘
+               │
+               ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  5. STRIPE WEBHOOK  (source of truth — runs independently of the UI)    │
+│     POST /wp-json/muk/v1/stripe-webhook                                 │
+│     • Verifies Stripe-Signature (signing secret)                        │
+│     • No API key required (Stripe cannot send one)                      │
+│                                                                         │
+│     On checkout.session.completed / async_payment_succeeded /           │
+│        payment_intent.succeeded:                                        │
+│       → payment_status = paid  (both tables)                            │
+│       → bump sold seat count (once per session_id)                      │
+│       → increment promo uses (once)                                     │
+│       → send confirmation email  OR  add to MailerLite confirm group    │
+│       → sync to MailerLite marketing group (if consent)                 │
+│                                                                         │
+│     On async_payment_failed / payment_intent.payment_failed:            │
+│       → payment_status = failed                                         │
+│       → send failed email                                               │
+│                                                                         │
+│     On checkout.session.expired / payment_intent.canceled:              │
+│       → payment_status = cancelled                                      │
+│       → send cancelled email                                            │
+└─────────────────────────────────────────────────────────────────────────┘
+```
 
-## Pricing
+### Mermaid version (same flow)
 
-The **Settings** tab has a pricing schedule with **one tab per month** (August, September, October by default — click "Add month" to add more). Each month has its own "price applies until" date, price in £ (e.g. `35.00`), and label. Both forms automatically use whichever month's tab covers today's date — no manual switching needed.
+```mermaid
+sequenceDiagram
+    actor User
+    participant Page as Registration page
+    participant API as Plugin REST API
+    participant DB as WP DB
+    participant Stripe as Stripe Checkout
+    participant WH as Stripe Webhook
 
-There's also a separate **default price (override)** field for Symposium and for Training Camp, entered in £. If you set one, it **always wins** — it overrides the monthly tabs completely, for both forms, regardless of date. Leave it blank ("None") to have the price follow the current month's tab automatically instead.
+    User->>Page: Open page
+    Page->>API: GET /config + /availability
+    API-->>Page: Price, seats, copy
+
+    User->>Page: Submit form
+    Page->>API: POST /checkout (+ API key)
+    API->>Stripe: Create Checkout Session
+    API->>DB: Insert payment + submission (pending)
+    API-->>Page: { url }
+    Page->>Stripe: Redirect to Checkout
+
+    alt Pays successfully
+        Stripe-->>User: Redirect ?payment=success&session_id=cs_…
+        User->>Page: Lands on success URL
+        Page->>Page: Open success modal (URL-driven)
+        Page->>API: POST /confirm (backup)
+        Stripe->>WH: checkout.session.completed
+        WH->>API: POST /stripe-webhook (signed)
+        API->>DB: status = paid
+        API->>DB: +1 sold seat, promo use
+        API->>API: Email + MailerLite
+    else Cancels
+        Stripe-->>User: Redirect ?payment=cancelled
+        Page->>Page: Open cancel modal
+    else Session expires / payment fails
+        Stripe->>WH: expired / payment_failed
+        WH->>API: POST /stripe-webhook
+        API->>DB: status = cancelled|failed
+        API->>API: Email
+    end
+```
+
+---
+
+## What the webhook does vs what `/confirm` does
+
+| | **Webhook** `/stripe-webhook` | **Confirm** `/confirm` |
+|---|---|---|
+| Who calls it | Stripe servers | Browser after redirect |
+| Auth | Stripe-Signature HMAC | `X-MUK-API-Key` |
+| When | Always (if endpoint is set up) | Only if user returns with `session_id` |
+| Role | **Source of truth** — updates DB, seats, email, MailerLite | **Backup** — same `apply_event` + `handle_payment_change` if webhook is slow/missing |
+| Idempotent seats? | Yes — `muk_confirmed_sessions` prevents double-counting | Same |
+
+**Important:** Seats, emails, and MailerLite are updated by the **webhook** (or by `/confirm` if it runs first). The green “Payment successful” modal on the page is **not** proof that payment succeeded — see below.
+
+---
+
+## How payment status is updated
+
+Two tables start as `pending` when checkout is created:
+
+| Table | Purpose |
+|---|---|
+| `wp_muk_payments` | Stripe lifecycle: session id, intent, amount, gateway/webhook JSON, email/MailerLite delivery flags |
+| `wp_muk_submissions` | Full form fields + raw JSON; status mirrored from payment |
+
+Status mapping from Stripe events:
+
+| Stripe event | Stored status |
+|---|---|
+| `checkout.session.completed` *(if payment_status ≠ unpaid)* | `paid` |
+| `checkout.session.async_payment_succeeded` | `paid` |
+| `payment_intent.succeeded` | `paid` |
+| `checkout.session.async_payment_failed` | `failed` |
+| `payment_intent.payment_failed` | `failed` |
+| `checkout.session.expired` | `cancelled` |
+| `payment_intent.canceled` | `cancelled` |
+
+Only when status **changes** does the plugin send email / sync MailerLite / bump seats (so retries are safe).
+
+View results in **Registrations** tab (submissions) or query the DB tables directly.
+
+---
+
+## Known loopholes / static success UI
+
+### Success modal requires Stripe verification (fixed)
+
+After Checkout redirects to `?payment=success&session_id=cs_…`, the page:
+
+1. Opens a **“Confirming payment…”** loader (not the green success modal)
+2. Calls `POST /confirm` with that `session_id` (retries for a few seconds if Stripe is still settling)
+3. Shows **Payment successful** only when the plugin confirms Stripe `payment_status === paid`
+4. Shows **Payment not verified / not confirmed** if there is no `session_id`, a fake URL, or confirm fails
+
+Visiting `?payment=success` alone (no real `cs_…` session) no longer shows success.
+
+`/confirm` asks Stripe for the session and applies the same side effects as the webhook (status, seats, email/MailerLite), so the UI does not depend on the webhook arriving first — but you should still configure the webhook for reliability when the user never returns to the page.
+
+### Seats are not reserved at checkout start
+
+Capacity is checked when creating the session. Two people can both enter Checkout when one seat remains; both can pay. Webhook confirmations are idempotent per session, but sold count can exceed capacity in that race. Mitigate by setting capacity carefully and monitoring sold vs capacity.
+
+### Plugin API key is in the page HTML
+
+The shortcode injects the API key into the form so the browser can call `/config`, `/checkout`, etc. Treat it as a **public client key** for those routes — protect Stripe secret keys and webhook secrets separately (they never leave the server).
+
+---
 
 ## Stripe webhook setup
 
-1. On the **Stripe** tab, save the Test or Live webhook signing secret.
-2. In the matching Stripe dashboard mode, create an endpoint at:
-   `https://your-site.example/wp-json/muk/v1/stripe-webhook`
-3. Subscribe it to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, and `payment_intent.canceled`.
+1. **Settings → Massuk Configuration → Stripe**  
+   - Mode = **Test** while developing  
+   - Paste **Test webhook signing secret** (`whsec_…`)
+2. In [Stripe Dashboard → Developers → Webhooks](https://dashboard.stripe.com/test/webhooks) (Test mode):
+   - Endpoint URL:  
+     `https://YOUR-SITE/wp-json/muk/v1/stripe-webhook`
+   - Events to send:
+     - `checkout.session.completed`
+     - `checkout.session.async_payment_succeeded`
+     - `checkout.session.async_payment_failed`
+     - `checkout.session.expired`
+     - `payment_intent.succeeded`
+     - `payment_intent.payment_failed`
+     - `payment_intent.canceled`
+3. Copy the signing secret into the plugin and **Save**
+4. Repeat for Live mode when going live (live secret + Live mode toggle)
 
-The endpoint checks Stripe's timestamped `Stripe-Signature` header before it accepts a webhook. Do not send an API key to this endpoint.
+Local sites (`localhost`) need a tunnel (ngrok, Cloudflare Tunnel, Stripe CLI) so Stripe can reach the webhook URL.
 
-## MailerLite
+---
 
-Add a MailerLite API token and (optionally) a group ID on the **Email** tab. A paid customer is upserted into MailerLite and added to that group. By default, synchronisation requires `marketing_consent: true` in the checkout metadata; this prevents treating a ticket purchase as marketing consent. Disable that checkbox only if the client has established an appropriate lawful basis.
+## How to test everything
 
-The integration uses MailerLite's subscriber upsert API and standard `name`, `last_name`, and `phone` fields. Use the `muk_mailerlite_fields` WordPress filter for MailerLite custom fields.
+### A. Prerequisites
 
-## Email templates
+- WordPress with the plugin activated  
+- Stripe **Test** secret key (`sk_test_…`) saved, Mode = Test  
+- Plugin API key generated  
+- Registration page with `[muk_registration_form]`  
+- Webhook endpoint pointing at your site (or Stripe CLI — see below)
 
-On the **Email** tab, edit the subject and body for the three payment outcomes (paid/failed/cancelled). Use `{name}`, `{amount}`, and `{reference}` as placeholders — they're replaced automatically when the email is sent.
+### B. Config & availability
 
-## Editing the form directly (Edit tab)
+1. Open the registration page  
+2. DevTools → Network: expect `/muk/v1/config` and `/muk/v1/availability` → 200  
+3. Price and seat labels should match **Settings** tab  
+4. Change a price in admin, refresh the page — new price should appear (responses are no-cache)
 
-The **Edit** tab shows three boxes — HTML, CSS, JS — pulled straight out of `test.html`. Saving rewrites `test.html` on disk, so the shortcode and any Elementor HTML-widget copies pick up the change immediately. Requires the plugin folder to be writable by the web server.
+### C. Happy-path payment (end-to-end)
+
+1. Fill the form with a real test email you control  
+2. Submit → redirect to Stripe Checkout  
+3. Pay with test card `4242 4242 4242 4242`, any future expiry, any CVC  
+4. Stripe redirects to `?payment=success&session_id=cs_test_…`  
+5. Success modal appears  
+6. Within a few seconds, check:
+   - **Registrations** tab → new row, status **paid**
+   - Sold count increased by 1 on **Settings**
+   - Confirmation email received (if Email provider = WordPress) **or** subscriber in MailerLite confirm group
+   - Stripe Dashboard → Webhooks → event delivered with HTTP 200
+
+### D. Cancel path
+
+1. Start checkout, click Back / Cancel on Stripe  
+2. Land on `?payment=cancelled` → cancel modal  
+3. Registrations row should stay **pending** until session expires, then webhook may set **cancelled**
+
+### E. Promo code
+
+1. Add a code on **Discounts** (e.g. 10% off, max uses 5)  
+2. Enter it on the form, submit  
+3. Stripe amount should be discounted  
+4. After paid webhook: “uses so far” increments by 1 (only once even if webhook retries)
+
+### F. Sold out
+
+1. Set capacity = sold (or sold = capacity − 0) so remaining = 0  
+2. Submit form → expect HTTP 409 / “registration is currently full”  
+3. No Stripe redirect
+
+### G. Wrong price rejection
+
+1. Tamper in DevTools: change the `amount` in the checkout POST body  
+2. Expect HTTP 409 “price is no longer available”
+
+### H. Fake success URL (must fail)
+
+1. Visit `https://YOUR-SITE/registration/?payment=success` **without** paying  
+2. Expect **Payment not verified** (not the green success modal)  
+3. Visit with a junk id: `?payment=success&session_id=cs_test_fake` → loader then **Payment not confirmed**  
+4. **Registrations** should not show a new paid row
+
+### I. Testing the webhook specifically
+
+**Option 1 — Stripe CLI (best for local)**
+
+```bash
+# Install: https://stripe.com/docs/stripe-cli
+stripe login
+stripe listen --forward-to https://YOUR-SITE/wp-json/muk/v1/stripe-webhook
+```
+
+Copy the CLI `whsec_…` into the plugin’s **Test webhook signing secret**, Save, then:
+
+```bash
+# Trigger a fake completed session (only useful if you already have a matching payment row)
+stripe trigger checkout.session.completed
+```
+
+Better: complete a real Test Checkout (step C) while `stripe listen` is running — you’ll see the event forwarded and the DB update.
+
+**Option 2 — Stripe Dashboard**
+
+1. Complete a test payment  
+2. Developers → Webhooks → your endpoint → check delivery attempts  
+3. Expect 200 `{ "received": true }`  
+4. Bad signature → 400 (try wrong secret to confirm verification works)
+
+**Option 3 — curl (signature must be valid)**
+
+Unsigned POSTs are rejected. Use Stripe CLI or Dashboard “Send test webhook” / real events — do not invent signatures by hand.
+
+### J. Confirm endpoint (backup)
+
+After a real paid session, with the API key:
+
+```bash
+curl -X POST 'https://YOUR-SITE/wp-json/muk/v1/confirm' \
+  -H 'Content-Type: application/json' \
+  -H 'X-MUK-API-Key: YOUR_PLUGIN_API_KEY' \
+  -d '{"session_id":"cs_test_XXXX"}'
+```
+
+- Paid session → `{ "payment_status": "paid" }` and seats/email if not already applied  
+- Unpaid / fake id → 402 or Stripe error  
+- Calling twice is safe (idempotent seat confirm)
+
+### K. Emails
+
+1. **Email** tab → provider WordPress, set From address  
+2. Complete a test payment → check inbox (and spam)  
+3. Failed/cancelled templates fire when those webhook events arrive (not when the cancel modal opens)
+
+### L. MailerLite
+
+1. Set API token + marketing group (+ optional confirm groups per type)  
+2. Submit form with marketing consent checked  
+3. After paid: subscriber appears in group; confirm group triggers MailerLite automation if configured
+
+---
+
+## Pricing
+
+**Settings** tab → monthly schedule (August / September / October by default). Each month has an “applies until” date, amount in £, and label. Forms use the month that covers today.
+
+**Default price (override)** for Symposium or Camp: if set, it always wins over the schedule. Leave blank (“None”) to follow the calendar tabs.
+
+Checkout rejects amounts that don’t match the active price.
+
+---
 
 ## Frontend shortcode
 
-Use `[muk_registration_form]` on any page or post to render the registration
-form from `test.html`. The shortcode reads that file at render time and
-outputs its `<style>` and `<body>` contents, so editing `test.html` (directly
-or via the **Edit** tab) is enough to update what visitors see — nothing
-else needs to change. The shortcode also fills in the plugin API key
-automatically, so `test.html` never needs hand-editing for that.
+`[muk_registration_form]` reads `test.html` and injects the plugin API key automatically.
 
-Do not paste the raw contents of `test.html` into a normal paragraph/text
-block or a "shortcode" text field that escapes HTML — that will print the
-markup as visible text instead of rendering it. Use one of:
+Use a **Shortcode** block / Elementor Shortcode widget — not a normal paragraph (that escapes HTML).  
+CSS is page-wide — one shortcode instance per page.
 
-- A WordPress **Custom HTML** block (or a **Shortcode** block containing
-  `[muk_registration_form]`)
-- An Elementor **Shortcode** widget containing `[muk_registration_form]`,
-  or an Elementor **HTML** widget with the raw `test.html` contents pasted
-  in directly
+Or paste `test.html` into an Elementor **HTML** widget (then set API key yourself or keep using the shortcode).
 
-Because the CSS in `test.html` is page-wide rather than scoped to the form,
-only add the shortcode once per page.
+---
 
-## Endpoint
+## REST endpoints
 
-### Dynamic frontend configuration
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET/POST` | `/wp-json/muk/v1/config` | API key | Price, seats, products, copy |
+| `GET/POST` | `/wp-json/muk/v1/availability` | API key | Seat snapshot |
+| `POST` | `/wp-json/muk/v1/checkout` | API key | Create Stripe session + DB rows |
+| `POST` | `/wp-json/muk/v1/confirm` | API key | Backup: verify session paid, apply same side effects as webhook |
+| `POST` | `/wp-json/muk/v1/stripe-webhook` | Stripe signature | Source of truth for status / seats / email / MailerLite |
 
-`GET /wp-json/muk/v1/config` returns the active price, availability, and Stripe product names from the plugin settings. The supplied `test.html` uses this endpoint, so price changes made in **Settings → Massuk Configuration** appear on the registration page without editing its JavaScript. The checkout endpoint also rejects an amount that does not match the currently configured price.
+### Checkout body (main fields)
 
-`POST /wp-json/muk/v1/checkout`
+| Field | Required | Notes |
+|---|---|---|
+| `amount` | yes | Smallest currency unit (e.g. `3500` = £35.00) |
+| `currency` | yes | e.g. `gbp` |
+| `product_name` | yes | Line item on Stripe |
+| `registration_type` | yes | `symposium` or `camp` (also via `metadata`) |
+| `customer_email` | recommended | Prefill + emails |
+| `metadata` | no | Small Stripe metadata (names, type, consent, …) |
+| `customer_data` | no | Full form — stored in WP only, not sent to Stripe |
+| `promo_code` | no | Applied server-side |
+| `success_url` / `cancel_url` | no | Override defaults; success URL gets `session_id={CHECKOUT_SESSION_ID}` |
 
-### Headers
+For MailerLite marketing consent, set `metadata.marketing_consent` to `"true"` only when the customer opted in.
 
-| Header | Value |
-|--------|--------|
-| `Content-Type` | `application/json` |
-| `X-MUK-API-Key` | Your plugin API key from settings |
+---
 
-### Body
+## MailerLite
 
-| Field | Required | Description |
-|-------|----------|-------------|
-| `amount` | yes | Integer in smallest currency unit (e.g. `2500` = $25.00) |
-| `currency` | yes | 3-letter code, e.g. `usd` |
-| `product_name` | yes | Line item name shown on Checkout |
-| `quantity` | no | Defaults to `1` |
-| `success_url` | no | Overrides the default success URL |
-| `cancel_url` | no | Overrides the default cancel URL |
-| `customer_email` | no | Prefills email on Checkout |
-| `metadata` | no | Object of string key/value pairs |
-| `customer_data` | no | Complete form fields stored in the local payment record; it is not sent to Stripe |
+- Marketing group: paid customers with consent (unless “require consent” is disabled)  
+- Confirm groups (Symposium / Camp): used when Email provider = MailerLite — plugin only adds the subscriber; Automations send the email  
+- Filter `muk_mailerlite_fields` for custom fields
 
-For MailerLite marketing consent, include `"marketing_consent": "true"` in `metadata` only when the customer explicitly opted in.
+---
 
-### Success response
+## Email templates
 
-```json
-{
-  "id": "cs_test_...",
-  "url": "https://checkout.stripe.com/c/pay/cs_test_..."
-}
-```
+Placeholders: `{name}`, `{amount}`, `{reference}` — separate subjects/bodies for symposium and camp × paid / failed / cancelled.
 
-Redirect the customer to `url`.
-
-## Example
-
-```js
-fetch('/wp-json/muk/v1/checkout', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-MUK-API-Key': 'your-plugin-api-key'
-  },
-  body: JSON.stringify({
-    amount: 2500,
-    currency: 'usd',
-    product_name: 'Custom Service'
-  })
-})
-  .then((r) => r.json())
-  .then((data) => {
-    if (data.url) {
-      window.location.href = data.url;
-    } else {
-      console.error(data);
-    }
-  });
-```
+---
 
 ## Security notes
 
-- Stripe secret keys never leave the server
-- Callers must send the plugin API key header
-- Keep the plugin API key private (treat it like a password)
-- Use Test mode until you are ready for real charges
+- Stripe secret keys and webhook secrets never leave the server  
+- Webhook rejects bad/missing/old signatures (±5 minutes)  
+- Plugin API key required for browser routes — keep it out of public git repos; rotate if leaked  
+- Use Test mode until go-live  
+- Do not treat the success modal as payment proof — check **Registrations** / Stripe Dashboard
+
+---
+
+## Uninstall
+
+Deactivating/uninstalling removes options (`muk_settings`, confirmed sessions, DB version flags). Tables `wp_muk_payments` and `wp_muk_submissions` are **kept** so history is not wiped. Drop them manually if you need a full clean slate.

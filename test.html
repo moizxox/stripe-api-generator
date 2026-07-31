@@ -588,6 +588,22 @@
         display: inline-flex;
         margin-top: 0;
       }
+      .muk-modal-icon.verifying {
+        background: rgba(37, 99, 235, 0.1);
+      }
+      .muk-spinner {
+        width: 28px;
+        height: 28px;
+        border: 3px solid rgba(37, 99, 235, 0.2);
+        border-top-color: #2563eb;
+        border-radius: 50%;
+        animation: muk-spin 0.8s linear infinite;
+      }
+      @keyframes muk-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
       .payment-card p {
         font-size: 13px;
         color: rgba(255, 255, 255, 0.78);
@@ -1382,7 +1398,27 @@
       </div>
     </section>
 
-    <!-- Success / Cancel modals (opened from ?payment= or ?muk= URL params) -->
+    <!-- Payment result modals — success only after /confirm verifies Stripe paid -->
+    <div
+      class="muk-modal-overlay"
+      id="modal-verifying"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="verifying-title"
+      aria-busy="true"
+    >
+      <div class="muk-modal">
+        <div class="muk-modal-icon verifying">
+          <div class="muk-spinner" aria-hidden="true"></div>
+        </div>
+        <h3 id="verifying-title">Confirming payment…</h3>
+        <p id="verifying-message">
+          Please wait while we verify your payment with Stripe. Do not close
+          this page.
+        </p>
+      </div>
+    </div>
+
     <div
       class="muk-modal-overlay"
       id="modal-success"
@@ -1426,7 +1462,7 @@
           </svg>
         </div>
         <h3 id="fail-title">Payment cancelled</h3>
-        <p>
+        <p id="fail-message">
           Your payment was cancelled or not completed. No charge was made. You
           can submit the form again when you are ready to pay.
         </p>
@@ -1687,51 +1723,122 @@
         if (el) el.classList.add("open");
       }
 
-      async function confirmPaidSession(sessionId) {
-        if (!sessionId) return;
-        try {
-          await fetch(MUK_CONFIG.confirmUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-MUK-API-Key": MUK_CONFIG.apiKey,
-            },
-            body: JSON.stringify({ session_id: sessionId }),
-          });
-        } catch (e) {
-          // Non-blocking: seat count may lag if confirm fails.
-        }
+      function showFailModal(title, message) {
+        var titleEl = document.getElementById("fail-title");
+        var msgEl = document.getElementById("fail-message");
+        if (titleEl && title) titleEl.textContent = title;
+        if (msgEl && message) msgEl.textContent = message;
+        openMukModal("modal-fail");
       }
 
-      function checkPaymentReturn() {
+      function sleep(ms) {
+        return new Promise(function (resolve) {
+          setTimeout(resolve, ms);
+        });
+      }
+
+      /**
+       * Ask the plugin to verify this Checkout Session with Stripe.
+       * Success only when payment_status === paid (same path as webhook).
+       */
+      async function confirmPaidSession(sessionId) {
+        var response = await fetch(MUK_CONFIG.confirmUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-MUK-API-Key": MUK_CONFIG.apiKey,
+          },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+        var data = await response.json().catch(function () {
+          return {};
+        });
+        return {
+          ok: response.ok && data.payment_status === "paid",
+          status: response.status,
+          data: data,
+        };
+      }
+
+      /**
+       * Retry briefly — card payments are usually instant, but async methods
+       * or a slow webhook race can leave the session unpaid for a moment.
+       */
+      async function confirmPaidSessionWithRetry(sessionId) {
+        var attempts = 8;
+        var last = { ok: false, status: 0, data: {} };
+        for (var i = 0; i < attempts; i++) {
+          try {
+            last = await confirmPaidSession(sessionId);
+            if (last.ok) return last;
+            // 402 = not paid yet — keep waiting. Other 4xx = give up.
+            if (last.status && last.status !== 402 && last.status < 500) {
+              return last;
+            }
+          } catch (e) {
+            last = { ok: false, status: 0, data: {} };
+          }
+          if (i < attempts - 1) {
+            await sleep(1500);
+          }
+        }
+        return last;
+      }
+
+      async function checkPaymentReturn() {
         var params = new URLSearchParams(window.location.search);
         var payment = (params.get("payment") || "").toLowerCase();
         var muk = (params.get("muk") || "").toLowerCase();
         var sessionId = params.get("session_id") || "";
 
-        if (
+        var wantsSuccess =
           payment === "success" ||
           muk === "success" ||
-          payment === "paid"
-        ) {
-          if (sessionId) {
-            confirmPaidSession(sessionId);
-          }
-          openMukModal("modal-success");
-          return;
-        }
+          payment === "paid";
 
-        if (
+        var wantsCancel =
           payment === "cancelled" ||
           payment === "canceled" ||
           payment === "cancel" ||
           payment === "failed" ||
           muk === "cancel" ||
           muk === "cancelled" ||
-          muk === "failed"
-        ) {
-          openMukModal("modal-fail");
+          muk === "failed";
+
+        if (wantsCancel) {
+          showFailModal(
+            "Payment cancelled",
+            "Your payment was cancelled or not completed. No charge was made. You can submit the form again when you are ready to pay.",
+          );
+          return;
         }
+
+        if (!wantsSuccess) return;
+
+        // Loophole fix: never show success from URL alone.
+        // Require a real Stripe session_id and a paid confirmation from the plugin.
+        if (!sessionId || sessionId.indexOf("cs_") !== 0) {
+          showFailModal(
+            "Payment not verified",
+            "We could not verify a Stripe payment for this visit. If you were charged, contact contact@massuk.co.uk with your email and we will check.",
+          );
+          return;
+        }
+
+        openMukModal("modal-verifying");
+        var result = await confirmPaidSessionWithRetry(sessionId);
+        var verifying = document.getElementById("modal-verifying");
+        if (verifying) verifying.classList.remove("open");
+
+        if (result.ok) {
+          openMukModal("modal-success");
+          return;
+        }
+
+        var msg =
+          (result.data && result.data.message) ||
+          "We could not confirm that your payment completed. If you were charged, contact contact@massuk.co.uk and we will check.";
+        showFailModal("Payment not confirmed", msg);
       }
 
       function updatePriceLabels() {
